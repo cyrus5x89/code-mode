@@ -31,7 +31,30 @@ CAP = int(os.environ.get("CM_CAP", "6000"))
 TIMEOUT = int(os.environ.get("CM_TIMEOUT", "300"))
 TTL = float(os.environ.get("CM_TTL", "6")) * 3600
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".next", "target", ".cache"}
-_CH = None      # worker(): pipes to the Rust front that started it, which serves shell jobs, codemap and note
+_CH = None      # worker()/daemon: channel to the Rust front serving native helpers
+_STEP_CWD = None  # original cwd of the active step (matches Rust front cwd)
+
+
+def _decode_netstrings(buf):
+    out, i, n = [], 0, len(buf)
+    while i < n:
+        c = buf.index(b":", i)
+        ln = int(buf[i:c])
+        s = c + 1
+        out.append(buf[s:s + ln])
+        i = s + ln
+    return out
+
+
+def _ipc_err(buf):
+    nl = buf.find(b"\n")
+    code = buf[:nl] if nl >= 0 else buf
+    msg = _txt(buf[nl + 1:]) if nl >= 0 else _txt(buf)
+    if code == b"2":
+        return ValueError(msg)
+    if code == b"3":
+        return RuntimeError(msg)
+    return OSError(msg)
 
 
 def state_dir():
@@ -72,15 +95,44 @@ def _txt(b):
     return b.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")    # what text=True gives
 
 
+def _ask(*parts):
+    """One request to the Rust front, netstrings in, its answer out; None when it cannot be reached."""
+    if _CH is None:
+        return None
+    pending, lock, wlock, send_fn, ids, event, prefix = _CH
+    msg = b"".join(b"%d:%s" % (len(p), p) for p in parts)
+    slot = [event(), None]
+    with lock:
+        if "dead" in pending:
+            return None
+        ids[0] += 1
+        rid = ids[0]
+        pending[rid] = slot
+    frame = b"%s%d %d\n" % (prefix, rid, len(msg)) + msg
+    try:
+        with wlock:
+            send_fn(frame)
+    except OSError:
+        with lock:
+            pending.pop(rid, None)
+        return None
+    slot[0].wait()
+    return slot[1]
+
+
 def _channel(fds):
-    """Talk to the Rust front over the two pipes it left open (answers, requests): one reader thread hands each answer
-    to the thread that asked, so a mixed par still runs its shell work side by side."""
+    """Talk to the Rust front over inherited pipes (one-shot fallback)."""
     global _CH
     import threading
     rfd, wfd = map(int, fds.split(","))
-    os.set_inheritable(rfd, False)        # not for the script's own children
+    os.set_inheritable(rfd, False)
     os.set_inheritable(wfd, False)
     rd, pending, lock = os.fdopen(rfd, "rb"), {}, threading.Lock()
+
+    def send_fd(frame):
+        mv = memoryview(frame)
+        while mv:
+            mv = mv[os.write(wfd, mv):]
 
     def reader():
         try:
@@ -97,35 +149,9 @@ def _channel(fds):
                 pending["dead"] = True
                 for k, slot in list(pending.items()):
                     if k != "dead":
-                        slot[0].set()     # answer None: the caller does it in Python
+                        slot[0].set()
     threading.Thread(target=reader, daemon=True).start()
-    _CH = (pending, lock, threading.Lock(), wfd, [0], threading.Event)
-
-
-def _ask(*parts):
-    """One request to the Rust front, netstrings in, its answer out; None when it cannot be reached."""
-    if _CH is None:
-        return None
-    pending, lock, wlock, wfd, ids, event = _CH
-    msg = b"".join(b"%d:%s" % (len(p), p) for p in parts)
-    slot = [event(), None]
-    with lock:
-        if "dead" in pending:
-            return None
-        ids[0] += 1
-        rid = ids[0]
-        pending[rid] = slot
-    frame = memoryview(b"%d %d\n" % (rid, len(msg)) + msg)
-    try:
-        with wlock:
-            while frame:
-                frame = frame[os.write(wfd, frame):]
-    except OSError:
-        with lock:
-            pending.pop(rid, None)
-        return None
-    slot[0].wait()
-    return slot[1]
+    _CH = (pending, lock, threading.Lock(), send_fd, [0], threading.Event, b"")
 
 
 def _jobs(specs, merge, workers=4):
@@ -218,6 +244,10 @@ def par(*jobs, workers=4):
     return res
 
 
+def _same_cwd():
+    return _STEP_CWD is None or os.getcwd() == _STEP_CWD
+
+
 def read(path, a=None, b=None, n=False):
     """Text of a file, or of lines a..b (1-based, inclusive). n=True prefixes line numbers."""
     with open(Path(path).expanduser(), encoding="utf-8", errors="replace", newline="") as fh:
@@ -260,6 +290,10 @@ def _walk(root):
 
 def files(pattern="*", root=".", limit=2000):
     """Paths under root whose name (or relative path, when the pattern has a /) matches the glob."""
+    if _CH and _same_cwd():
+        ans = _ask(b"files", pattern.encode("utf-8"), os.fsencode(os.fspath(root)), str(limit).encode())
+        if ans is not None and ans.startswith(b"0\n"):
+            return [x.decode("utf-8", "replace") for x in _decode_netstrings(ans[2:])]
     import fnmatch
     out = []
     for p in _walk(root):
@@ -274,6 +308,17 @@ def files(pattern="*", root=".", limit=2000):
 def grep(pattern, *paths, i=False, fixed=False, glob=None, ctx=0, limit=200):
     """grep -rn: a list of 'path:line:text' (text cut at 240 chars), at most 'limit' lines; skips .git,
     node_modules, binaries. glob='*.py' limits the files."""
+    if _CH and _same_cwd():
+        parts = [
+            b"grep", pattern.encode("utf-8"), b"1" if i else b"0", b"1" if fixed else b"0",
+            (glob or "").encode("utf-8"), str(ctx).encode(), str(limit).encode(),
+            *(os.fsencode(os.fspath(p)) for p in paths),
+        ]
+        ans = _ask(*parts)
+        if ans is not None:
+            if ans.startswith(b"0\n"):
+                return [x.decode("utf-8", "replace") for x in _decode_netstrings(ans[2:])]
+            raise _ipc_err(ans)
     cmd = ["grep", "-rnIs", "-E" if not fixed else "-F"]
     if i:
         cmd.append("-i")
@@ -476,10 +521,13 @@ def reset(d):
     shutil.rmtree(d, ignore_errors=True)
 
 
-def step(src, d, out):
-    """Run one script with the variables kept in d, its prints and errors going to out; save the variables back
-    -> (raised?, kept)."""
-    vars_, dropped = load(d)
+def step(src, d, out, mem_vars=None):
+    """Run one script with the variables kept in d (or live mem_vars), its prints and errors going to out;
+    save the variables back -> (raised?, kept_dict, live_vars_dict)."""
+    if mem_vars is None:
+        vars_, dropped = load(d)
+    else:
+        vars_, dropped = dict(mem_vars), []
     ns = dict(vars_)
     ns.update(HELPERS)
     ns["__name__"] = "__cm__"
@@ -508,22 +556,149 @@ def step(src, d, out):
     finally:
         sys.stdout, sys.stderr = saved
         out.flush()
-    return err, save(d, ns)
+    kept = save(d, ns)
+    live = {k: ns[k] for k in kept}
+    return err, kept, live
 
 
 def worker():
-    """The Rust front's step: the script on stdin, the state folder in CM_STATE_DIR. Prints go straight to stdout,
-    line by line, so they stay in order with what the script's own children print there; the front saves it all,
-    cuts it and prints the footer. Exit 1 when the script raised."""
+    """The Rust front's one-shot step: the script on stdin, the state folder in CM_STATE_DIR."""
+    global _STEP_CWD
     fds = os.environ.pop("CM_FDS", None)
     if fds:
         _channel(fds)
+    _STEP_CWD = os.getcwd()
     d = Path(os.path.abspath(os.environ["CM_STATE_DIR"]))
     sys.argv = [__file__]
-    setattr(sys.modules["__main__"], "R", R)       # R kept by the all-Python runner before 2026-11-25 (__main__.R)
+    setattr(sys.modules["__main__"], "R", R)
     out = open(1, "w", encoding="utf-8", errors="replace", buffering=1, closefd=False)
-    err, _ = step(sys.stdin.buffer.read().decode("utf-8", "replace"), d, out)
+    err, _, _ = step(sys.stdin.buffer.read().decode("utf-8", "replace"), d, out)
     return 1 if err else 0
+
+
+def daemon_main(sock_path, state_dir_str, idle_secs=300.0):
+    """Warm per-session Unix-socket worker: keeps Python VM + variables warm across steps and calls
+    native Rust helpers back over the active connection."""
+    global _CH, _STEP_CWD, CAP, TIMEOUT, TTL
+    import socket, threading
+    d = Path(os.path.abspath(state_dir_str))
+    setattr(sys.modules["__main__"], "R", R)
+    sys.argv = [__file__]
+    try:
+        os.unlink(sock_path)
+    except OSError:
+        pass
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(sock_path)
+    srv.listen(4)
+    srv.settimeout(idle_secs)
+
+    live_vars = None
+    last_pkl_mtime = None
+
+    try:
+        while True:
+            try:
+                conn, _ = srv.accept()
+            except socket.timeout:
+                break
+            except OSError:
+                break
+            try:
+                conn.settimeout(None)
+                rfile = conn.makefile("rb")
+                head = rfile.readline()
+                if not head or not head.startswith(b"RUN "):
+                    conn.close()
+                    continue
+                plen = int(head.split()[1])
+                payload = rfile.read(plen)
+                if len(payload) < plen:
+                    conn.close()
+                    continue
+                cwd_b, env_b, src_b = _decode_netstrings(payload)
+                cwd = os.fsdecode(cwd_b)
+                os.chdir(cwd)
+                _STEP_CWD = cwd
+                # Sync env for this step
+                new_env = {}
+                for item in env_b.split(b"\0"):
+                    if b"=" in item:
+                        k, v = item.split(b"=", 1)
+                        new_env[os.fsdecode(k)] = os.fsdecode(v)
+                os.environ.clear()
+                os.environ.update(new_env)
+                CAP = int(os.environ.get("CM_CAP", "6000"))
+                TIMEOUT = int(os.environ.get("CM_TIMEOUT", "300"))
+                TTL = float(os.environ.get("CM_TTL", "6")) * 3600
+
+                # Reload state.pkl only if absent in RAM or modified externally
+                pkl_path = d / "state.pkl"
+                cur_mt = pkl_path.stat().st_mtime_ns if pkl_path.exists() else None
+                if live_vars is None or cur_mt != last_pkl_mtime:
+                    live_vars = None
+
+                pending, plock, wlock = {}, threading.Lock(), threading.Lock()
+                stop_reader = threading.Event()
+
+                def reader():
+                    try:
+                        while not stop_reader.is_set():
+                            line = rfile.readline()
+                            if not line:
+                                break
+                            if line.startswith(b"ANS "):
+                                _, rid_b, n_b = line.split()
+                                rid, n = int(rid_b), int(n_b)
+                                data = rfile.read(n)
+                                with plock:
+                                    slot = pending.pop(rid, None)
+                                if slot:
+                                    slot[1] = data
+                                    slot[0].set()
+                    finally:
+                        with plock:
+                            pending["dead"] = True
+                            for k, slot in list(pending.items()):
+                                if k != "dead":
+                                    slot[0].set()
+
+                rt = threading.Thread(target=reader, daemon=True)
+                rt.start()
+                _CH = (pending, plock, wlock, conn.sendall, [0], threading.Event, b"REQ ")
+
+                buf = io.StringIO()
+                err, _, live_vars = step(src_b.decode("utf-8", "replace"), d, buf, mem_vars=live_vars)
+                last_pkl_mtime = pkl_path.stat().st_mtime_ns if pkl_path.exists() else None
+                _CH = None
+                stop_reader.set()
+
+                out_bytes = buf.getvalue().encode("utf-8", "replace")
+                with wlock:
+                    conn.sendall(b"OUT %d %d\n" % (1 if err else 0, len(out_bytes)) + out_bytes)
+                try:
+                    conn.shutdown(socket.SHUT_WR)
+                except OSError:
+                    pass
+                rt.join(timeout=0.1)
+                rfile.close()
+                conn.close()
+            except Exception:
+                _CH = None
+                try:
+                    conn.close()
+                except OSError:
+                    pass
+    finally:
+        try:
+            srv.close()
+        except OSError:
+            pass
+        for p in (sock_path, str(d / "daemon.pid")):
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
 
 
 def run(src, d):
@@ -534,7 +709,7 @@ def run(src, d):
         expire(d)
         n, t0 = last_step(d) + 1, time.time()
         buf = io.StringIO()
-        err, kept = step(src, d, buf)
+        err, kept, _ = step(src, d, buf)
         text = buf.getvalue()
         (d / "out").mkdir(parents=True, exist_ok=True)
         (d / "out" / f"{n}.txt").write_text(text, encoding="utf-8", errors="replace")

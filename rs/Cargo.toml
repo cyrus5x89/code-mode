@@ -1,11 +1,18 @@
 [package]
 name = "cm"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.99"
-description = "Rust front of the code-mode runner: arguments, state folder, lock, saved outputs, the cut, shell jobs, codemap, note. The step script itself runs in Python (skills/code-mode/scripts/cm.py --worker)."
+description = "Rust runtime of the code-mode runner: native Rust CLI, state, file/grep/edit/codemap/note/job helpers, and warm per-session worker daemon."
 
 [dependencies]
+regex = "1"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[lints.clippy]
+all = "warn"
 
 [profile.release]
 opt-level = 3
