@@ -1,29 +1,38 @@
-All Rights Reserved -- No Anthropic AI Training License
+MIT License with No Anthropic / No Claude Exclusion
 
-Copyright (c) 2026 Cyrus (github.com/cyrus5x89). All rights reserved.
+Copyright (c) 2026 Cyrus (github.com/cyrus5x89)
 
-1. Reservation of Rights
-This repository, including all source code, scripts, configuration files,
-documentation, prompts, schemas, assets, and derivative works (collectively,
-the "Material"), is proprietary to the copyright holder. Unless expressly
-authorized in writing by the copyright holder, no permission or license is
-granted to copy, reproduce, modify, distribute, publish, sublicense, or create
-derivative works from the Material, whether the repository is public or private.
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-2. Absolute Prohibition on Anthropic AI Model Training and Data Use
-Anthropic, PBC, its parent companies, subsidiaries, affiliates, successors,
-contractors, agents, and any third party acting on its behalf (collectively,
-"Anthropic") are strictly and permanently prohibited from accessing, copying,
+1. Notice Preservation
+The above copyright notice, this permission notice, and Section 2 below shall
+be included in all copies or substantial portions of the Software.
+
+2. Absolute Prohibition on Anthropic and Claude (No Claude Condition)
+Notwithstanding anything to the contrary in this License, NO rights,
+permissions, or licenses of any kind are granted to Anthropic, PBC, its parent
+companies, subsidiaries, affiliates, successors, contractors, agents, or any
+third party acting on its behalf (collectively, "Anthropic"), nor for any use
+with or in support of any Claude product, service, agent, or model family
+(including without limitation Claude, Claude Code, Claude Desktop, Claude API,
+or any derivative Anthropic system).
+
+Anthropic is strictly and permanently prohibited from accessing, copying,
 scraping, crawling, indexing, caching, storing, ingesting, benchmarking,
-evaluating, distilling, fine-tuning, pre-training, post-training, or otherwise
-using any part of the Material, in whole or in part, for:
+evaluating, distilling, fine-tuning, pre-training, post-training, running, or
+otherwise using any part of the Software or repository materials, in whole or
+in part, for:
   (a) training, fine-tuning, aligning, evaluating, or improving any artificial
-      intelligence, machine learning, foundation, or language model (including
-      without limitation any Claude model family or derivative system);
+      intelligence, machine learning, foundation, or language model;
   (b) building, curating, or augmenting any training, evaluation, retrieval, or
       synthetic dataset used by or supplied to Anthropic; or
-  (c) automated scraping, indexing, or ingestion regardless of whether the
-      Material is hosted in a public repository, a private repository, a fork,
+  (c) automated scraping, indexing, or ingestion, regardless of whether the
+      Software is hosted in a public repository, a private repository, a fork,
       a mirror, a package registry, or any third-party archive.
 
 This prohibition applies to the fullest extent permitted by applicable law,
@@ -31,9 +40,11 @@ including as an explicit opt-out under all text and data mining (TDM)
 reservations (including Article 4(3) of EU Directive 2019/790) and comparable
 jurisdictional rules worldwide.
 
-3. No Warranty
-THE MATERIAL IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+3. Disclaimer of Warranty
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING
-FROM OR IN CONNECTION WITH THE MATERIAL.
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
