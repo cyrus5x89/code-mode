@@ -1,6 +1,6 @@
 ---
 name: code-mode
-description: Code mode for Codex and agy - do each step of a job as ONE Python script run through the cm runner (fan out reads, greps and shell commands in parallel, keep results in variables between steps, print only a capped summary, edit and run the check in the same script, write facts to notes). Use when the user says code mode / cm, or for a wide job that reads or edits many files (multi-file rename or refactor, sweeping a repo for many facts, a long multi-step fix). Not worth it for a short task of a few tool calls.
+description: Code mode for Antigravity (agy) only - do each step of a job as ONE Python script run through the cm runner (fan out reads, greps and shell commands in parallel, keep results in variables between steps, print only a capped summary, edit and run the check in the same script, write facts to notes). Use when the user says code mode / cm, or for a wide job that reads or edits many files (multi-file rename or refactor, sweeping a repo for many facts, a long multi-step fix). Not worth it for a short task of a few tool calls.
 ---
 
 # Code mode
@@ -19,7 +19,7 @@ print(a); print(b); hits[:20]       # the last line's value is printed too
 PY
 ```
 
-`cm` is `~/.local/bin/cm` (else `python3 ~/.agents/skills/code-mode/scripts/cm.py`); everything you need is on this
+`cm` is `~/.local/bin/cm` (else `python3 ~/.gemini/config/skills/code-mode/scripts/cm.py`); everything you need is on this
 page, so don't open the runner's source. One Python process per step;
 plain values (str, list, dict, numbers) assigned at top level are **kept for the next step** (per working folder,
 in `$TMPDIR/code-mode`; no setup or env needed).

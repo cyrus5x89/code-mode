@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""cm - a code-mode runner for Codex CLI and agy: one Python script per step instead of many small tool calls.
+"""cm - a code-mode runner for Antigravity (agy): one Python script per step instead of many small tool calls.
 
   cm <<'PY'            run a script (stdin); the value of the last line is printed, like a REPL
   ...

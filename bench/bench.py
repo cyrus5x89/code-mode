@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""bench - does the code-mode skill make Codex and agy faster / smarter? One run at a time (16 GB Mac rule).
+"""bench - does the code-mode skill make Antigravity (agy) faster / smarter? One run at a time (16 GB Mac rule).
 
   bench.py setup                         fixture: a throwaway copy of studio-styles (harness + tools) in WORK
-  bench.py run <agent> <task> <cond>     agent = codex | agy, task = t1 | t2 | t3, cond = base | cm | cm-rs
-  bench.py all --cond base|cm [--agent codex|agy] [--task t1 ...]
+  bench.py run <task> <cond>             task = t1 | t2 | t3, cond = base | cm | cm-rs
+  bench.py all --cond base|cm|cm-rs [--task t1 ...]
   bench.py table                         markdown table from results.jsonl (median when a cell ran twice)
 
 Each run gets a fresh copy (git init, one commit) so runs never see each other. "cm" runs ask for the code-mode
@@ -138,47 +138,7 @@ def grade(task, d, answer):
             "diff": diff[-1] if diff else ""}
 
 
-# ---------------------------------------------------------------- agents
-
-def run_codex(prompt, d):
-    last = d.parent / "last.txt"
-    cmd = ["codex", "exec", "--json", "-s", "workspace-write", "--skip-git-repo-check", "-C", str(d), "-o", str(last), prompt]
-    t0 = time.time()
-    try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL)
-        out, code = p.stdout, p.returncode
-    except subprocess.TimeoutExpired as e:
-        out, code = (e.stdout or b"").decode() if isinstance(e.stdout, bytes) else (e.stdout or ""), -1
-    secs = time.time() - t0
-    (d.parent / "events.jsonl").write_text(out)
-    tid = next((json.loads(ln).get("thread_id") for ln in out.splitlines() if '"thread.started"' in ln), None)
-    m = {"secs": round(secs, 1), "exit": code, "session": tid}
-    m.update(codex_usage(tid) or {})
-    return m, last.read_text() if last.exists() else ""
-
-
-def codex_usage(tid):
-    if not tid:
-        return None
-    hits = list((Path.home() / ".codex/sessions").rglob(f"*{tid}*.jsonl"))
-    if not hits:
-        return None
-    calls, ctx, tot, model, tools = 0, [], {}, None, 0
-    for ln in hits[0].read_text().splitlines():
-        e = json.loads(ln)
-        p = e.get("payload") or {}
-        if e.get("type") == "turn_context":
-            model = p.get("model") or model
-        if e.get("type") == "response_item" and p.get("type") in ("function_call", "custom_tool_call", "local_shell_call"):
-            tools += 1
-        if p.get("type") == "token_count" and p.get("info"):
-            calls += 1
-            ctx.append(p["info"]["last_token_usage"]["input_tokens"])
-            tot = p["info"]["total_token_usage"]
-    return {"model": model, "calls": calls, "tool_calls": tools, "input_sum": tot.get("input_tokens"),
-            "cached": tot.get("cached_input_tokens"), "ctx_max": max(ctx) if ctx else None,
-            "out": (tot.get("output_tokens") or 0)}
-
+# ---------------------------------------------------------------- agent (Antigravity only)
 
 def run_agy(prompt, d):
     cmd = ["agy", "-p", prompt, "--model", AGY_MODEL, "--effort", AGY_MODEL.rsplit("-", 1)[1], "--output-format", "json",
@@ -215,16 +175,21 @@ def cm_dirs():
     return set(base.glob("*")) if base.is_dir() else set()
 
 
-def run(agent, task, cond):
-    if cond == "base" and (Path.home() / ".agents/skills/code-mode").exists():
-        sys.exit("base runs need the skill uninstalled (rm the code-mode links), or the agent may pick it up itself")
+def run(task, cond):
+    for p in (
+        Path.home() / ".gemini/config/skills/code-mode",
+        Path.home() / ".agents/skills/code-mode",
+    ):
+        if cond == "base" and p.exists():
+            sys.exit(f"base runs need the skill uninstalled (rm {p}), or agy may pick it up itself")
+    agent = "agy"
     stamp = time.strftime("%Y%m%d-%H%M%S")
     d = WORK / "runs" / f"{stamp}-{agent}-{task}-{cond}" / "repo"
     d.parent.mkdir(parents=True)
     prepare(task, d)
     prompt = (CM_ASK if cond != "base" else "") + TASKS[task]
     before = cm_dirs()
-    m, answer = (run_codex if agent == "codex" else run_agy)(prompt, d)
+    m, answer = run_agy(prompt, d)
     g = grade(task, d, answer)
     steps = sum(len(list((x / "out").glob("*.txt"))) for x in cm_dirs() - before) + len(list(d.glob(".cm/*/out/*.txt")))
     row = {"t": stamp, "agent": agent, "task": task, "cond": cond, **m, "cm_steps": steps, **g,
@@ -259,20 +224,19 @@ def main():
     ap = argparse.ArgumentParser()
     sp = ap.add_subparsers(dest="cmd", required=True)
     sp.add_parser("setup")
-    r = sp.add_parser("run"); r.add_argument("agent", choices=["codex", "agy"]); r.add_argument("task", choices=list(TASKS))
+    r = sp.add_parser("run"); r.add_argument("task", choices=list(TASKS))
     r.add_argument("cond", choices=["base", "cm", "cm-rs"])
     a = sp.add_parser("all"); a.add_argument("--cond", choices=["base", "cm", "cm-rs"], required=True)
-    a.add_argument("--agent", choices=["codex", "agy"], action="append"); a.add_argument("--task", action="append")
+    a.add_argument("--task", choices=list(TASKS), action="append")
     sp.add_parser("table")
     x = ap.parse_args()
     if x.cmd == "setup":
         setup()
     elif x.cmd == "run":
-        run(x.agent, x.task, x.cond)
+        run(x.task, x.cond)
     elif x.cmd == "all":
         for t in x.task or list(TASKS):
-            for ag in x.agent or ["codex", "agy"]:
-                run(ag, t, x.cond)
+            run(t, x.cond)
     else:
         table()
 
