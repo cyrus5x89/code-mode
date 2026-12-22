@@ -39,7 +39,7 @@ Helpers (already imported, plus os re json sys time Path):
 | `files("*.py", root)` | paths by glob (skips .git, node_modules, __pycache__ ...) |
 | `edit(path, old, new, count=1)` | exact replace; raises unless the anchor matches `count` times (0 = all) |
 | `write(path, text)` | whole file |
-| `j(cmd)` / `studio("status")` | run a JSON-printing command, return stdout parsed |
+| `j(cmd)` | run a JSON-printing command, return stdout parsed |
 | `codemap(root)` | writes `notes/code-map.md` (file -> defs with line ranges), once per repo |
 | `note("fact")` | appends one line to `notes/facts.md` (CM_NOTES) |
 | `show(x, n)` | print a value capped at n chars |
@@ -56,7 +56,7 @@ Helpers (already imported, plus os re json sys time Path):
    use the CLI's own patch tool when a big multi-hunk edit is easier that way.
 5. **Finish** with the answer or "done + how it was checked", not a recap of what you read.
 
-## Context rules (harness, studio-styles/harness/CONTEXT.md)
+## Context rules
 
 - **Find, then read a range.** grep the symbol / error text / flag first, read only that function.
   Whole files only when under ~300 lines or when you rewrite them. Never read a file twice: it is in a variable.
@@ -67,14 +67,7 @@ Helpers (already imported, plus os re json sys time Path):
 - **A check before the code.** A bug fix or feature names one command that fails now and passes when done; run it
   yourself, never "should work". Small diff, the file's own style, no reformat, no extra options.
 - **One task per session.** An unrelated new task = a new session; carry facts in notes, not in the chat.
-- **Don't learn a CLI from its source**: `<cmd> --help`, `studio status`.
-
-## studio CLI (video projects, studio-styles)
-
-Inside a project folder: `studio("status")` first and do its `next`; every studio command prints one JSON
-object (`ok`, `errors`, `warnings`, `next`), exit 1 when not ok - read the fields you need, not the whole object
-(`st = studio("status"); st["next"], st.get("errors")`). `studio <cmd> --help` for flags. Paid services need
-`studio decide ... --by cyrus`; never add `--yes` to a paid generation yourself.
+- **Don't learn a CLI from its source**: run `<cmd> --help`.
 
 ## Machine rules (Mac, 16 GB)
 
